@@ -11,3 +11,7 @@ gem "rake", ">= 13.0"
 gem "rspec"
 
 gem "rubocop"
+
+gem "stripe", ">= 21.1"
+
+gem "paypal-server-sdk", ">= 2.4"
