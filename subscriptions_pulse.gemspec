@@ -19,6 +19,7 @@ Gem::Specification.new do |spec|
   spec.metadata["homepage_uri"] = spec.homepage
   spec.metadata["source_code_uri"] = "https://github.com/mariomarroquim/subscriptions_pulse"
   spec.metadata["changelog_uri"] = "https://github.com/mariomarroquim/subscriptions_pulse/blob/main/CHANGELOG.md"
+  spec.metadata["rubygems_mfa_required"] = "true"
 
   # Uncomment the line below to require MFA for gem pushes.
   # This helps protect your gem from supply chain attacks by ensuring
@@ -42,6 +43,8 @@ Gem::Specification.new do |spec|
 
   # Uncomment to register a new dependency of your gem
   # spec.add_dependency "example-gem", ">= 1.0"
+  spec.add_dependency "paypal-server-sdk", "~> 2.4"
+  spec.add_dependency "stripe", "~> 21.1"
 
   # For more information and examples about making a new gem, check out our
   # guide at: https://guides.rubygems.org/make-your-own-gem/

@@ -4,7 +4,7 @@ This Ruby gem calculates monthly statistics for your Stripe and PayPal subscript
 
 ## Instructions
 
-Requires Ruby 4.0 or later and Rails (ActiveModel) 8.0 or later.
+Requires Ruby 4.0 or later. The `stripe` and `paypal-server-sdk` gems are installed as dependencies.
 
 **1 - Add the gem to your Rails application's Gemfile:**
 
