@@ -30,3 +30,6 @@ jobs:
           bundler-cache: true
       - name: Run the default task
         run: bundle exec rake
+        env:
+          # Test-mode key for the live specs, which create and delete their own data in Stripe.
+          STRIPE_API_KEY: ${{ secrets.STRIPE_API_KEY }}
