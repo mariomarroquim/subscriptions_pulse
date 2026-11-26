@@ -11,4 +11,17 @@ Style/StringLiteralsInInterpolation:
 
 Metrics/BlockLength:
   Exclude:
+    - "spec/**/*"
     - "*.gemspec"
+
+Metrics/AbcSize:
+  Exclude:
+    - "spec/**/*"
+
+Metrics/MethodLength:
+  Exclude:
+    - "spec/**/*"
+
+Metrics/ParameterLists:
+  Exclude:
+    - "spec/**/*"

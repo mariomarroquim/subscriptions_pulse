@@ -4,5 +4,58 @@ module SubscriptionsPulse
   class Error < StandardError
   end
 
+  # What every payment processor implements: built with its options (e.g. API keys), it returns MRR segments.
+  interface _Processor
+    def segments: () -> Array[Segment]
+  end
+
+  PROCESSORS: Hash[Symbol, untyped]
+
+  def self.calculate: (Hash[Symbol, Hash[Symbol, untyped]] processors) -> Hash[Symbol, Hash[Symbol, untyped]]
+
+  class Segment
+    attr_reader customer: String
+    attr_reader currency: String
+    attr_reader starts_at: Integer
+    attr_reader ends_at: Integer
+    attr_reader mrr: Rational
+
+    def initialize: (customer: String, currency: String, starts_at: Integer, ends_at: Integer, mrr: Rational) -> void
+  end
+
+  class Movements
+    TYPES: Array[Symbol]
+
+    def initialize: (Array[Segment] segments) -> void
+    def by_month: (Time now) -> Hash[Symbol, untyped]
+    def for_period: (Integer from, Integer to) -> Hash[Symbol, untyped]
+  end
+
+  module Processors
+    module Stripe
+      MAX_RETRIES: Integer
+
+      def self.with_retries: [T] (?max_retries: Integer) { () -> T } -> T
+
+      class Processor
+        include _Processor
+
+        PAGE_SIZE: Integer
+
+        def initialize: (api_key: String?) -> void
+        def segments: () -> Array[Segment]
+      end
+
+      class Segments
+        MONTHS_PER_INTERVAL: Hash[String, Rational]
+
+        def self.subscription_details: (untyped line) -> untyped
+        def self.price_id: (untyped item) -> String?
+        def initialize: (prices: Array[untyped], subscriptions: Array[untyped]) -> void
+        def segment: (String customer, String subscription, untyped item, bool proration) -> Segment?
+      end
+    end
+  end
+
   # See the writing guide of rbs: https://github.com/ruby/rbs#guides
 end

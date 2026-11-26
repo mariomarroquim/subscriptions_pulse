@@ -1,8 +1,27 @@
 # frozen_string_literal: true
 
 require_relative "subscriptions_pulse/version"
+require_relative "subscriptions_pulse/segment"
+require_relative "subscriptions_pulse/movements"
+require_relative "subscriptions_pulse/processors/stripe"
 
+# Monthly statistics (new, expanded, reactivated, churned, and contracted revenue and customers) for
+# subscriptions of payment processors.
 module SubscriptionsPulse
   class Error < StandardError; end
   # Your code goes here...
+
+  # Each payment processor turns its options (e.g. API keys) into Segments: `Class.new(**options).segments`.
+  PROCESSORS = { stripe: Processors::Stripe::Processor }.freeze
+
+  # Calculates the monthly statistics of each payment processor in the input, e.g.
+  # SubscriptionsPulse.calculate(stripe: { api_key: "sk_test_..." }).
+  def self.calculate(processors)
+    now = Time.now.utc
+
+    processors.to_h do |name, options|
+      processor = PROCESSORS.fetch(name) { raise Error, "Unsupported payment processor: #{name}" }
+      [name, Movements.new(processor.new(**options).segments).by_month(now)]
+    end
+  end
 end

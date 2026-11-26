@@ -8,4 +8,41 @@ RSpec.describe SubscriptionsPulse do
   it "defines a base error class" do
     expect(SubscriptionsPulse::Error).to be < StandardError
   end
+
+  describe ".calculate" do
+    let(:processor) do
+      segment = SubscriptionsPulse::Segment.new(
+        customer: "cus_1", currency: "usd", starts_at: Time.utc(2026, 11, 5).to_i,
+        ends_at: Time.utc(2026, 12, 5).to_i, mrr: 1000r
+      )
+      instance_double(SubscriptionsPulse::Processors::Stripe::Processor, segments: [segment])
+    end
+
+    before do
+      allow(Time).to receive(:now).and_return(Time.utc(2026, 11, 20))
+      allow(SubscriptionsPulse::Processors::Stripe::Processor).to receive(:new).and_return(processor)
+    end
+
+    it "calculates the statistics of each payment processor from its segments" do
+      result = described_class.calculate(stripe: { api_key: "sk_test_fake" })
+
+      expect(result).to eq(
+        stripe: {
+          current_month: {
+            revenue: { usd: { new: 1000, expanded: 0, reactivated: 0, churned: 0, contracted: 0 } },
+            customers: { new: 1, expanded: 0, reactivated: 0, churned: 0, contracted: 0 }
+          },
+          previous_month: {
+            revenue: { usd: { new: 0, expanded: 0, reactivated: 0, churned: 0, contracted: 0 } },
+            customers: { new: 0, expanded: 0, reactivated: 0, churned: 0, contracted: 0 }
+          }
+        }
+      )
+      expect(SubscriptionsPulse::Processors::Stripe::Processor).to have_received(:new).with(api_key: "sk_test_fake")
+    end
+
+    it "rejects unsupported payment processors" do
+      expect { described_class.calculate(paypal: {}) }.to raise_error(SubscriptionsPulse::Error, /paypal/)
+    end
+  end
 end
