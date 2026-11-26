@@ -15,13 +15,13 @@ module SubscriptionsPulse
       MAX_RETRIES = 5
 
       # Runs a Stripe request, retrying with exponential backoff when Stripe rate-limits it or the connection fails.
-      def self.with_retries(max_retries: MAX_RETRIES)
+      def self.with_retries
         attempts = 0
         begin
           yield
         rescue ::Stripe::RateLimitError, ::Stripe::APIConnectionError
           attempts += 1
-          raise if attempts > max_retries
+          raise if attempts > MAX_RETRIES
 
           sleep((2**(attempts - 1)) + rand)
           retry

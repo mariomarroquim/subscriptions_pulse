@@ -33,6 +33,8 @@ module SubscriptionsPulse
       }
     end
 
+    private
+
     def for_period(from, to)
       revenue = @currencies.to_h { [it, TYPES.to_h { [it, 0r] }] }
       customers = TYPES.to_h { [it, 0] }
@@ -47,8 +49,6 @@ module SubscriptionsPulse
 
       { revenue: revenue.transform_values { it.transform_values(&:round) }, customers: customers }
     end
-
-    private
 
     def classify(segments, from, before, after)
       if before.zero?

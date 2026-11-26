@@ -28,14 +28,13 @@ module SubscriptionsPulse
 
     def initialize: (Array[Segment] segments) -> void
     def by_month: (Time now) -> Hash[Symbol, untyped]
-    def for_period: (Integer from, Integer to) -> Hash[Symbol, untyped]
   end
 
   module Processors
     module Stripe
       MAX_RETRIES: Integer
 
-      def self.with_retries: [T] (?max_retries: Integer) { () -> T } -> T
+      def self.with_retries: [T] () { () -> T } -> T
 
       class Processor
         include _Processor
