@@ -40,6 +40,7 @@ module SubscriptionsPulse
         include _Processor
 
         PAGE_SIZE: Integer
+        UNBILLED_STATUSES: Array[String]
 
         def initialize: (api_key: String?) -> void
         def segments: () -> Array[Segment]
@@ -52,6 +53,44 @@ module SubscriptionsPulse
         def self.price_id: (untyped item) -> String?
         def initialize: (prices: Array[untyped], subscriptions: Array[untyped]) -> void
         def segment: (String customer, String subscription, untyped item, bool proration) -> Segment?
+      end
+    end
+
+    module Paypal
+      MAX_RETRIES: Integer
+
+      def self.with_retries: [T] () { () -> T } -> T
+
+      class Processor
+        include _Processor
+
+        PAGE_SIZE: Integer
+        LISTED_STATUSES: String
+        UNBILLED_STATUSES: Array[String]
+        DAY: Integer
+
+        def initialize: (client_id: String?, client_secret: String?, ?sandbox: bool) -> void
+        def segments: () -> Array[Segment]
+      end
+
+      class Segments
+        MONTHS_PER_INTERVAL: Hash[String, Rational]
+        ZERO_DECIMAL_CURRENCIES: Array[String]
+        ENDED_STATUSES: Array[String]
+
+        def self.time: (String iso8601) -> Integer
+        def initialize: (untyped subscription, untyped plan) -> void
+        def build: (Array[untyped] transactions) -> Array[Segment]
+      end
+
+      class Schedule
+        DAY: Integer
+
+        def self.count: (untyped frequency) -> Integer
+        def self.advance: (Integer from, untyped frequency) -> Integer
+        def self.add_months: (Integer from, Integer months) -> Integer
+        def initialize: (untyped plan, Integer starts_at) -> void
+        def next_period: (Integer paid_at) -> [Integer, Integer, untyped]?
       end
     end
   end

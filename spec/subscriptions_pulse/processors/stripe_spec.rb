@@ -5,16 +5,14 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
   subject(:statistics) { SubscriptionsPulse.calculate(stripe: { api_key: api_key })[:stripe] }
 
   let(:api_key) { "sk_test_fake" }
+  let(:no_movements) { { new: 0, expanded: 0, reactivated: 0, churned: 0, contracted: 0 } }
 
   let(:prices) { instance_double(Stripe::PriceService) }
   let(:subscriptions) { instance_double(Stripe::SubscriptionService) }
   let(:invoices) { instance_double(Stripe::InvoiceService, line_items: line_items) }
   let(:line_items) { instance_double(Stripe::InvoiceLineItemService) }
-  let(:invoice_items) { instance_double(Stripe::InvoiceItemService) }
   let(:client) do
-    v1 = instance_double(
-      Stripe::V1Services, prices: prices, subscriptions: subscriptions, invoices: invoices, invoice_items: invoice_items
-    )
+    v1 = instance_double(Stripe::V1Services, prices: prices, subscriptions: subscriptions, invoices: invoices)
     instance_double(Stripe::StripeClient, v1: v1)
   end
 
@@ -41,17 +39,19 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
                           line(nil, nil, 5000, at(11, 5), at(11, 5), parent: "invoice_item_details")]),
       # New: tiered price without a unit amount uses the line amount.
       invoice("cus_tiered", [line("sub_tiered", "price_tiered", 2500, at(11, 8), at(12, 8))]),
-      # Expanded: the upgrade is still pending (see invoice items).
+      # Expanded: upgraded from 1 to 3 seats on Nov 15, invoiced right away with prorations.
       invoice("cus_expanded", [line("sub_expanded", "price_monthly", 1000, at(9, 10), at(10, 10))]),
       invoice("cus_expanded", [line("sub_expanded", "price_monthly", 1000, at(10, 10), at(11, 10))]),
       invoice("cus_expanded", [line("sub_expanded", "price_monthly", 1000, at(11, 10), at(12, 10))]),
+      invoice("cus_expanded", [
+                proration("sub_expanded", "price_monthly", -1000, at(11, 15), at(12, 10)),
+                proration("sub_expanded", "price_monthly", 2000, at(11, 15), at(12, 10), quantity: 3)
+              ]),
       # Contracted: yearly plan downgraded with invoiced prorations ($20/month to $10/month).
       invoice("cus_contracted", [line("sub_contracted", "price_yearly_large", 24_000, at(1, 1), at(1, 1, 2027))]),
       invoice("cus_contracted", [
-                line("sub_contracted", "price_yearly_large", -3000, at(11, 12), at(1, 1, 2027),
-                     proration: true, parent: "invoice_item_details"),
-                line("sub_contracted", "price_yearly_small", 1500, at(11, 12), at(1, 1, 2027),
-                     proration: true, parent: "invoice_item_details")
+                proration("sub_contracted", "price_yearly_large", -3000, at(11, 12), at(1, 1, 2027)),
+                proration("sub_contracted", "price_yearly_small", 1500, at(11, 12), at(1, 1, 2027))
               ]),
       # Churned: the subscription ended before the end of the paid period.
       invoice("cus_churned", [line("sub_churned", "price_monthly", 1000, at(9, 25), at(10, 25))]),
@@ -62,16 +62,10 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
       # New in the previous month.
       invoice("cus_previous_new", [line("sub_previous_new", "price_monthly", 1000, at(10, 15), at(11, 15))]),
       invoice("cus_previous_new", [line("sub_previous_new", "price_monthly", 1000, at(11, 15), at(12, 15))]),
-      # Ignored: trials are free and void invoices don't count.
+      # Not billed: trials are free, void invoices were cancelled, and drafts aren't finalized yet.
       invoice("cus_trial", [line("sub_trial", "price_monthly", 0, at(11, 1), at(11, 15))]),
-      invoice("cus_void", [line("sub_void", "price_monthly", 1000, at(11, 2), at(12, 2))], status: "void")
-    ]
-  end
-
-  let(:pending_items) do
-    [
-      pending_item("cus_expanded", "sub_expanded", "price_monthly", -1000, 1, at(11, 15), at(12, 10)),
-      pending_item("cus_expanded", "sub_expanded", "price_monthly", 3000, 3, at(11, 15), at(12, 10))
+      invoice("cus_void", [line("sub_void", "price_monthly", 1000, at(11, 2), at(12, 2))], status: "void"),
+      invoice("cus_draft", [line("sub_draft", "price_monthly", 1000, at(11, 19), at(12, 19))], status: "draft")
     ]
   end
 
@@ -81,7 +75,6 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
     allow(prices).to receive(:list).and_return(page(price_records))
     allow(subscriptions).to receive(:list).and_return(page(subscription_records))
     allow(invoices).to receive(:list).and_return(page(invoice_records))
-    allow(invoice_items).to receive(:list).and_return(page(pending_items))
   end
 
   def at(month, day, year = 2026)
@@ -97,19 +90,24 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
     Stripe::ListObject.construct_from(object: "list", data: data, has_more: has_more)
   end
 
-  def price(id, unit_amount, interval)
+  def price(id, unit_amount, interval, interval_count: 1)
     { id: id, object: "price", unit_amount_decimal: unit_amount&.to_s,
-      recurring: { interval: interval, interval_count: 1 } }
+      recurring: { interval: interval, interval_count: interval_count } }
   end
 
   def line(subscription, price, amount, starts_at, ends_at, proration: false, parent: "subscription_item_details",
-           currency: "usd")
+           currency: "usd", quantity: 1)
     details = subscription && { subscription: subscription, proration: proration }
     {
-      id: next_id("il"), object: "line_item", amount: amount, currency: currency, quantity: 1,
+      id: next_id("il"), object: "line_item", amount: amount, currency: currency, quantity: quantity,
       period: { start: starts_at, end: ends_at }, pricing: price && { price_details: { price: price } },
       parent: { type: parent, parent.to_sym => details }
     }
+  end
+
+  def proration(subscription, price, amount, starts_at, ends_at, quantity: 1)
+    line(subscription, price, amount, starts_at, ends_at, proration: true, parent: "invoice_item_details",
+                                                          quantity: quantity)
   end
 
   def invoice(customer, lines, status: "paid", more_lines: false)
@@ -119,12 +117,8 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
     }
   end
 
-  def pending_item(customer, subscription, price, amount, quantity, starts_at, ends_at)
-    {
-      id: next_id("ii"), object: "invoiceitem", customer: customer, amount: amount, currency: "usd", quantity: quantity,
-      proration: true, period: { start: starts_at, end: ends_at }, pricing: { price_details: { price: price } },
-      parent: { type: "subscription_details", subscription_details: { subscription: subscription } }
-    }
+  def only_invoices(*records)
+    allow(invoices).to receive(:list).and_return(page(records))
   end
 
   it "calculates the current month statistics" do
@@ -141,42 +135,108 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
     )
   end
 
-  it "only lists pending invoice items, recurring prices, and subscriptions of any status" do
+  it "lists invoices, recurring prices, and subscriptions of any status" do
     statistics
 
-    expect(invoice_items).to have_received(:list).with(pending: true, limit: 100)
+    expect(invoices).to have_received(:list).with(limit: 100)
     expect(prices).to have_received(:list).with(type: "recurring", limit: 100)
     expect(subscriptions).to have_received(:list).with(status: "all", limit: 100)
   end
 
-  it "normalizes yearly prices to monthly amounts" do
-    allow(invoice_items).to receive(:list).and_return(page([]))
-    allow(invoices).to receive(:list).and_return(
-      page([invoice("cus_new", [line("sub_new", "price_yearly_small", 12_000, at(11, 5), at(11, 5, 2027))])])
+  it "counts billed invoices whether they were paid or not" do
+    only_invoices(
+      invoice("cus_paid", [line("sub_paid", "price_monthly", 1000, at(11, 5), at(12, 5))]),
+      invoice("cus_open", [line("sub_open", "price_monthly", 1000, at(11, 5), at(12, 5))], status: "open"),
+      invoice("cus_uncollectible", [line("sub_unc", "price_monthly", 1000, at(11, 5), at(12, 5))],
+              status: "uncollectible")
     )
 
-    expect(statistics[:current_month][:revenue][:usd][:new]).to eq(1000)
+    expect(statistics[:current_month]).to eq(
+      revenue: { usd: no_movements.merge(new: 3000) }, customers: no_movements.merge(new: 3)
+    )
+  end
+
+  it "ignores upgrades that are only in a draft invoice" do
+    only_invoices(
+      invoice("cus_upgrading", [line("sub_upgrading", "price_monthly", 1000, at(10, 10), at(11, 10))]),
+      invoice("cus_upgrading", [line("sub_upgrading", "price_monthly", 1000, at(11, 10), at(12, 10))]),
+      invoice("cus_upgrading", [proration("sub_upgrading", "price_monthly", 2000, at(11, 15), at(12, 10), quantity: 3)],
+              status: "draft")
+    )
+
+    expect(statistics[:current_month]).to eq(revenue: { usd: no_movements }, customers: no_movements)
+  end
+
+  it "churns subscriptions that stopped being billed (e.g. paused or unpaid) when their last period ends" do
+    only_invoices(invoice("cus_lapsed", [line("sub_lapsed", "price_monthly", 1000, at(10, 5), at(11, 5))]))
+
+    expect(statistics[:current_month][:revenue][:usd]).to eq(no_movements.merge(churned: 1000))
+  end
+
+  it "counts each customer in one metric only, comparing all of its subscriptions together" do
+    allow(subscriptions).to receive(:list).and_return(
+      page([{ id: "sub_old", ended_at: at(11, 10) }, { id: "sub_same_old", ended_at: at(11, 10) }])
+    )
+    only_invoices(
+      # Moved to a bigger subscription: expanded, not churned and new.
+      invoice("cus_moved", [line("sub_old", "price_monthly", 1000, at(10, 20), at(11, 20))]),
+      invoice("cus_moved", [line("sub_new", "price_monthly", 2000, at(11, 10), at(12, 10), quantity: 2)]),
+      # Replaced a subscription by an equal one: no movement.
+      invoice("cus_same", [line("sub_same_old", "price_monthly", 1000, at(10, 20), at(11, 20))]),
+      invoice("cus_same", [line("sub_same_new", "price_monthly", 1000, at(11, 10), at(12, 10))]),
+      # Two subscriptions started this month: one new customer.
+      invoice("cus_two", [line("sub_two_a", "price_monthly", 1000, at(11, 5), at(12, 5)),
+                          line("sub_two_b", "price_yearly_small", 12_000, at(11, 5), at(11, 5, 2027))])
+    )
+
+    expect(statistics[:current_month]).to eq(
+      revenue: { usd: no_movements.merge(new: 2000, expanded: 1000) },
+      customers: no_movements.merge(new: 1, expanded: 1)
+    )
+  end
+
+  it "ignores prorations of prices without a unit amount" do
+    only_invoices(
+      invoice("cus_tiered", [line("sub_tiered", "price_tiered", 2500, at(10, 8), at(11, 8))]),
+      invoice("cus_tiered", [line("sub_tiered", "price_tiered", 2500, at(11, 8), at(12, 8))]),
+      invoice("cus_tiered", [proration("sub_tiered", "price_tiered", 1200, at(11, 15), at(12, 8))])
+    )
+
+    expect(statistics[:current_month]).to eq(revenue: { usd: no_movements }, customers: no_movements)
+  end
+
+  it "normalizes billing intervals to monthly amounts" do
+    allow(prices).to receive(:list).and_return(
+      page([
+             price("price_yearly", 12_000, "year"), price("price_quarterly", 3000, "month", interval_count: 3),
+             price("price_biweekly", 1200, "week", interval_count: 2), price("price_daily", 100, "day")
+           ])
+    )
+    only_invoices(
+      invoice("cus_yearly", [line("sub_yearly", "price_yearly", 12_000, at(11, 5), at(11, 5, 2027))]),
+      invoice("cus_quarterly", [line("sub_quarterly", "price_quarterly", 3000, at(11, 5), at(2, 5, 2027))]),
+      invoice("cus_biweekly", [line("sub_biweekly", "price_biweekly", 1200, at(11, 10), at(11, 24))]),
+      invoice("cus_daily", [line("sub_daily", "price_daily", 100, at(11, 19), at(11, 21))])
+    )
+
+    # Yearly: 12000 / 12 = 1000; quarterly: 3000 / 3 = 1000; biweekly: 1200 * 52 / 12 / 2 = 2600;
+    # daily: 100 * 365 / 12 = 3041.67.
+    expect(statistics[:current_month][:revenue][:usd][:new]).to eq(7642)
   end
 
   it "rounds monthly revenue to whole units of the currency" do
-    allow(invoice_items).to receive(:list).and_return(page([]))
     allow(prices).to receive(:list).and_return(page([price("price_yearly", 1000, "year")]))
-    allow(invoices).to receive(:list).and_return(
-      page([invoice("cus_new", [line("sub_new", "price_yearly", 1000, at(11, 5), at(11, 5, 2027))])])
-    )
+    only_invoices(invoice("cus_new", [line("sub_new", "price_yearly", 1000, at(11, 5), at(11, 5, 2027))]))
 
     expect(statistics[:current_month][:revenue][:usd][:new]).to eq(83)
   end
 
   it "groups revenue by currency and counts customers across currencies" do
-    allow(invoice_items).to receive(:list).and_return(page([]))
-    allow(invoices).to receive(:list).and_return(
-      page([
-             invoice("cus_usd", [line("sub_usd", "price_monthly", 1000, at(11, 5), at(12, 5))]),
-             invoice("cus_eur", [line("sub_eur", "price_monthly", 1000, at(11, 5), at(12, 5), currency: "eur")]),
-             invoice("cus_eur_churned", [line("sub_churned", "price_monthly", 1000, at(10, 25), at(11, 25),
-                                              currency: "eur")])
-           ])
+    only_invoices(
+      invoice("cus_usd", [line("sub_usd", "price_monthly", 1000, at(11, 5), at(12, 5))]),
+      invoice("cus_eur", [line("sub_eur", "price_monthly", 1000, at(11, 5), at(12, 5), currency: "eur")]),
+      invoice("cus_eur_churned", [line("sub_churned", "price_monthly", 1000, at(10, 25), at(11, 25),
+                                       currency: "eur")])
     )
 
     expect(statistics[:current_month]).to eq(
@@ -189,12 +249,9 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
   end
 
   it "classifies a customer separately in each currency" do
-    allow(invoice_items).to receive(:list).and_return(page([]))
-    allow(invoices).to receive(:list).and_return(
-      page([
-             invoice("cus_switch", [line("sub_churned", "price_monthly", 1000, at(10, 25), at(11, 25))]),
-             invoice("cus_switch", [line("sub_eur", "price_monthly", 1000, at(11, 5), at(12, 5), currency: "eur")])
-           ])
+    only_invoices(
+      invoice("cus_switch", [line("sub_churned", "price_monthly", 1000, at(10, 25), at(11, 25))]),
+      invoice("cus_switch", [line("sub_eur", "price_monthly", 1000, at(11, 5), at(12, 5), currency: "eur")])
     )
 
     result = statistics[:current_month]
@@ -206,20 +263,14 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
     expect(result[:customers]).to include(new: 1, churned: 1)
   end
 
-  it "has no revenue entries without recurring revenue" do
-    allow(invoice_items).to receive(:list).and_return(page([]))
-    allow(invoices).to receive(:list).and_return(page([]))
+  it "has no revenue entries without billed revenue" do
+    only_invoices
 
-    expect(statistics[:current_month]).to eq(
-      revenue: {}, customers: { new: 0, expanded: 0, reactivated: 0, churned: 0, contracted: 0 }
-    )
+    expect(statistics[:current_month]).to eq(revenue: {}, customers: no_movements)
   end
 
   it "retrieves inline prices, which are missing from the price list" do
-    allow(invoice_items).to receive(:list).and_return(page([]))
-    allow(invoices).to receive(:list).and_return(
-      page([invoice("cus_new", [line("sub_new", "price_inline", 2000, at(11, 5), at(12, 5))])])
-    )
+    only_invoices(invoice("cus_new", [line("sub_new", "price_inline", 2000, at(11, 5), at(12, 5))]))
     allow(prices).to receive(:retrieve).with("price_inline")
                                        .and_return(Stripe::Price.construct_from(price("price_inline", 2000, "month")))
 
@@ -230,7 +281,6 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
   it "follows pagination of lists and invoice lines" do
     first = invoice("cus_new", [line("sub_new", "price_monthly", 1000, at(11, 5), at(12, 5))])
     second = invoice("cus_tiered", [], more_lines: true)
-    allow(invoice_items).to receive(:list).and_return(page([]))
     allow(invoices).to receive(:list).with(limit: 100).and_return(page([first], has_more: true))
     allow(invoices).to receive(:list).with(limit: 100, starting_after: first[:id]).and_return(page([second]))
     allow(line_items).to receive(:list).with(second[:id], limit: 100)
@@ -254,12 +304,34 @@ RSpec.describe SubscriptionsPulse::Processors::Stripe do
     expect(described_class).to have_received(:sleep).twice
   end
 
+  it "retries failed connections" do
+    attempts = 0
+    allow(described_class).to receive(:sleep)
+    allow(invoices).to receive(:list) do
+      attempts += 1
+      raise Stripe::APIConnectionError, "Connection reset" if attempts == 1
+
+      page(invoice_records)
+    end
+
+    expect(statistics[:current_month][:customers][:new]).to eq(2)
+    expect(described_class).to have_received(:sleep).once
+  end
+
   it "gives up after too many rate-limited requests" do
     allow(described_class).to receive(:sleep)
     allow(prices).to receive(:list).and_raise(Stripe::RateLimitError, "Too many requests")
 
     expect { statistics }.to raise_error(Stripe::RateLimitError)
     expect(prices).to have_received(:list).exactly(described_class::MAX_RETRIES + 1).times
+  end
+
+  it "doesn't retry other errors" do
+    allow(described_class).to receive(:sleep)
+    allow(prices).to receive(:list).and_raise(Stripe::AuthenticationError, "Invalid API key")
+
+    expect { statistics }.to raise_error(Stripe::AuthenticationError)
+    expect(prices).to have_received(:list).once
   end
 
   it "uses the given API key" do

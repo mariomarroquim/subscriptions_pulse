@@ -42,7 +42,7 @@ RSpec.describe SubscriptionsPulse do
     end
 
     it "rejects unsupported payment processors" do
-      expect { described_class.calculate(paypal: {}) }.to raise_error(SubscriptionsPulse::Error, /paypal/)
+      expect { described_class.calculate(square: {}) }.to raise_error(SubscriptionsPulse::Error, /square/)
     end
   end
 end

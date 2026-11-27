@@ -6,10 +6,11 @@ module SubscriptionsPulse
   module Processors
     # Everything specific to Stripe: turns a Stripe account into MRR Segments.
     #
-    # MRR history is rebuilt from invoices, which Stripe keeps for good (events expire after 30 days):
+    # MRR history is rebuilt from billed invoices (finalized: open, paid, or uncollectible), which Stripe keeps for good
+    # (events expire after 30 days):
     # - Each subscription invoice line adds its price's monthly amount to the customer during the line's period.
-    # - Proration lines (invoiced or still pending) add or remove the prorated price, so upgrades and
-    #   downgrades show up when they happen.
+    # - Invoiced proration lines add or remove the prorated price from the time of the change, so upgrades and
+    #   downgrades count once they're billed.
     # - Everything a subscription contributes stops when the subscription ends.
     module Stripe
       MAX_RETRIES = 5
@@ -28,9 +29,11 @@ module SubscriptionsPulse
         end
       end
 
-      # Fetches the account's prices, subscriptions, invoices, and pending invoice items.
+      # Fetches the account's prices, subscriptions, and billed invoices.
       class Processor
         PAGE_SIZE = 100
+        # Invoices that weren't billed: drafts aren't finalized yet, and void ones were cancelled.
+        UNBILLED_STATUSES = %w[draft void].freeze
 
         # api_key: secret or restricted (read-only) key.
         def initialize(api_key:)
@@ -40,7 +43,7 @@ module SubscriptionsPulse
         end
 
         def segments
-          entries = invoice_entries.concat(pending_item_entries)
+          entries = invoice_entries
           converter = Segments.new(
             prices: prices(entries.map { it[2] }),
             subscriptions: list_all(@client.v1.subscriptions, status: "all")
@@ -59,21 +62,13 @@ module SubscriptionsPulse
           listed + missing.map { |id| Stripe.with_retries { @client.v1.prices.retrieve(id) } }
         end
 
-        # [customer, subscription, line, proration?] for subscription lines and proration lines of non-void invoices.
+        # [customer, subscription, line, proration?] for subscription lines and proration lines of billed invoices.
         def invoice_entries
-          list_all(@client.v1.invoices, {}).reject { it.status == "void" }.flat_map do |invoice|
+          list_all(@client.v1.invoices, {}).reject { UNBILLED_STATUSES.include?(it.status) }.flat_map do |invoice|
             invoice_lines(invoice).filter_map do |line|
               details = Segments.subscription_details(line)
               [invoice.customer, details.subscription, line, details.proration] if details
             end
-          end
-        end
-
-        # [customer, subscription, item, true] for proration invoice items not yet invoiced.
-        def pending_item_entries
-          list_all(@client.v1.invoice_items, pending: true).filter_map do |item|
-            subscription = item.parent&.subscription_details&.subscription
-            [item.customer, subscription, item, true] if subscription && item.proration
           end
         end
 
@@ -100,7 +95,7 @@ module SubscriptionsPulse
         end
       end
 
-      # Converts invoice lines and invoice items into Segments.
+      # Converts invoice lines into Segments.
       class Segments
         # Months in one billing interval of each type, to normalize prices to a monthly amount.
         MONTHS_PER_INTERVAL = {
@@ -122,7 +117,7 @@ module SubscriptionsPulse
         end
         private_class_method :proration_details
 
-        # The price of an invoice line or invoice item.
+        # The price of an invoice line.
         def self.price_id(item)
           item.pricing&.price_details&.price
         end
@@ -132,7 +127,7 @@ module SubscriptionsPulse
           @ended_at = subscriptions.to_h { [it.id, it.ended_at] }
         end
 
-        # item: an invoice line or invoice item; a negative amount removes MRR (e.g. unused time after a change).
+        # item: an invoice line; a negative amount removes MRR (e.g. unused time after a change).
         def segment(customer, subscription, item, proration)
           price = recurring_price(item)
           return if price.nil? || item.amount.zero?

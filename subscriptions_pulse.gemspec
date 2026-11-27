@@ -8,8 +8,8 @@ Gem::Specification.new do |spec|
   spec.authors = ["Mário Marroquim"]
   spec.email = ["mariomarroquim@gmail.com"]
 
-  spec.summary = "Monthly statistics for Stripe subscriptions, with PayPal coming soon."
-  spec.description = "Calculates monthly statistics for Stripe subscriptions (PayPal coming soon): new, expanded, " \
+  spec.summary = "Monthly statistics for Stripe and PayPal subscriptions."
+  spec.description = "Calculates monthly statistics for Stripe and PayPal subscriptions: new, expanded, " \
                      "reactivated, churned, and contracted revenue and customers, by payment processor " \
                      "for the current and previous months."
   spec.homepage = "https://github.com/mariomarroquim/subscriptions_pulse"
@@ -39,6 +39,9 @@ Gem::Specification.new do |spec|
 
   # Uncomment to register a new dependency of your gem
   # spec.add_dependency "example-gem", ">= 1.0"
+  # Required by paypal-server-sdk (through apimatic_core), but no longer a default gem since Ruby 3.4.
+  spec.add_dependency "base64", "~> 0.3"
+  spec.add_dependency "paypal-server-sdk", "~> 2.4"
   spec.add_dependency "stripe", "~> 21.1"
 
   # For more information and examples about making a new gem, check out our
