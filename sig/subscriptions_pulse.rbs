@@ -11,7 +11,7 @@ module SubscriptionsPulse
 
   PROCESSORS: Hash[Symbol, untyped]
 
-  def self.calculate: (Hash[Symbol, Hash[Symbol, untyped]] processors) -> Hash[Symbol, Hash[Symbol, untyped]]
+  def self.calculate: (Hash[Symbol, Hash[Symbol, untyped]]? processors) -> Hash[Symbol, Hash[Symbol, untyped]]
 
   class Segment
     attr_reader customer: String

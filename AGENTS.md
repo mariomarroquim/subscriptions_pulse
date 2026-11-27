@@ -78,7 +78,7 @@ MRR history is rebuilt from billed invoices (`open`, `paid`, or `uncollectible`;
 - Prices are normalized to a month: yearly divided by 12, weekly times 52/12, daily times 365/12, and divided by `interval_count`.
 - Prices come from the recurring price list; inline prices (created with `price_data`) are hidden from it, so they're retrieved one by one.
 
-Every request is paginated (100 per page) and retried on rate limits and connection errors with exponential backoff (up to 5 retries); other Stripe errors propagate. `SubscriptionsPulse::Error` is raised for a missing API key or an unsupported payment processor.
+Every request is paginated (100 per page) and retried on rate limits and connection errors with exponential backoff (up to 5 retries); other Stripe errors propagate. `SubscriptionsPulse::Error` is raised for a missing API key, an unsupported payment processor, or an input without any payment processor.
 
 ### How PayPal MRR is calculated
 
@@ -88,7 +88,7 @@ MRR history is rebuilt from each subscription's payments and its plan's billing 
 - Each payment that wasn't declined adds its amount, without taxes, shipping, or the setup fee, during the next paid cycle of the plan (free trial cycles are skipped). A payment more than a cycle late (e.g. after a suspension) restarts the schedule.
 - Changes apply from the next cycle, as PayPal bills them. Everything stops at the `status_update_time` of `CANCELLED`, `SUSPENDED`, or `EXPIRED` subscriptions.
 - The customer is the subscriber's `payer_id`, or else their email, or else the subscription ID.
-- Amounts are normalized to a month like Stripe's, in the currency's smallest unit (HUF, JPY, and TWD have no decimals).
+- Amounts are normalized to a month like Stripe's, in the currency's smallest unit (JPY has no decimals; HUF and TWD are in hundredths, as Stripe counts them, though PayPal formats them without decimals).
 - Per-subscription plan overrides aren't considered.
 
 Subscriptions are paginated (20 per page); payment ranges with more than one page are split in two. Requests are retried on 429, 5xx, and connection errors (up to 5 retries). `sandbox: true` uses the sandbox; the default is live.
@@ -97,7 +97,7 @@ Subscriptions are paginated (20 per page); payment ranges with more than one pag
 
 Payment processors only turn their data into MRR segments; everything else is processor-independent.
 
-- `lib/subscriptions_pulse.rb`: `SubscriptionsPulse.calculate` and the `PROCESSORS` registry (`stripe: Processors::Stripe::Processor`, `paypal: Processors::Paypal::Processor`). For each processor in the input, it builds the processor with its options, gets its segments, and passes them to `Movements`.
+- `lib/subscriptions_pulse.rb`: `SubscriptionsPulse.calculate` and the `PROCESSORS` registry (`stripe: Processors::Stripe::Processor`, `paypal: Processors::Paypal::Processor`). It raises `SubscriptionsPulse::Error` without any processor in the input. For each processor in the input (and only those), it builds the processor with its options, gets its segments, and passes them to `Movements`.
 - `lib/subscriptions_pulse/segment.rb`: `Segment`, the contract between processors and the rest of the gem: a customer ID, a currency, a `[starts_at, ends_at)` interval in Unix time, and a Rational monthly amount in the currency's smallest unit (negative to remove MRR).
 - `lib/subscriptions_pulse/movements.rb`: `Movements`, classifies customers from segments for the current and previous months.
 - `lib/subscriptions_pulse/processors/stripe.rb`: everything Stripe, and the only file that requires the `stripe` gem. `Processors::Stripe::Processor` fetches prices, subscriptions, and billed invoices; `Processors::Stripe::Segments` turns invoice lines into segments; `Processors::Stripe.with_retries` retries rate-limited requests (also used by the live specs).
@@ -108,7 +108,7 @@ Payment processors only turn their data into MRR segments; everything else is pr
 
 `bundle exec rspec` runs both kinds of specs, locally and in CI (`.github/workflows/main.yml` runs `bundle exec rake` with the `STRIPE_API_KEY`, `PAYPAL_CLIENT_ID`, and `PAYPAL_CLIENT_SECRET` repository secrets):
 
-- `spec/subscriptions_pulse_spec.rb`: `SubscriptionsPulse.calculate`, with a mocked processor returning segments.
+- `spec/subscriptions_pulse_spec.rb`: `SubscriptionsPulse.calculate`, with a mocked processor returning segments; covers calculating only the processors in the input, an input without any, and unsupported processors.
 - `spec/subscriptions_pulse/movements_spec.rb`: `Movements` on plain segments, independent of any processor.
 - `spec/subscriptions_pulse/processors/stripe_spec.rb`: the Stripe processor with a mocked Stripe client and a fake API key; covers every metric, invoiced prorations, ended and lapsed subscriptions, invoice statuses (paid, open, uncollectible, draft, void), trials, one metric per customer, normalization, rounding, currencies, inline prices, pagination, and retries.
 - `spec/live/stripe_live_spec.rb`: tagged `:live`; hits Stripe with the test-mode key in `STRIPE_API_KEY` and fails without one. Takes about 15 seconds. Calculates the statistics before and after creating a paid subscription and a free trial, and expects the difference to be one new customer ($10.00) in the current month.

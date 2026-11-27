@@ -306,19 +306,22 @@ RSpec.describe SubscriptionsPulse::Processors::Paypal do
   it "groups revenue by currency, in each currency's smallest unit" do
     plans["P-EUR"] = plan("P-EUR", [cycle(1, "MONTH", "10.00", currency: "EUR")])
     plans["P-JPY"] = plan("P-JPY", [cycle(1, "MONTH", "1000", currency: "JPY")])
+    plans["P-HUF"] = plan("P-HUF", [cycle(1, "MONTH", "1000", currency: "HUF")])
     records.replace(
       subscription("I-EUR", "P-EUR", at(11, 5)) => [payment("10.00", at(11, 5), currency: "EUR")],
       subscription("I-JPY", "P-JPY", at(11, 5)) => [payment("1000", at(11, 5), currency: "JPY")],
+      subscription("I-HUF", "P-HUF", at(11, 5)) => [payment("1000", at(11, 5), currency: "HUF")],
       subscription("I-USD", "P-MONTHLY", at(11, 5)) => [payment("10.00", at(11, 5))]
     )
 
     expect(statistics[:current_month]).to eq(
       revenue: {
         eur: { new: 1000, expanded: 0, reactivated: 0, churned: 0, contracted: 0 },
+        huf: { new: 100_000, expanded: 0, reactivated: 0, churned: 0, contracted: 0 },
         jpy: { new: 1000, expanded: 0, reactivated: 0, churned: 0, contracted: 0 },
         usd: { new: 1000, expanded: 0, reactivated: 0, churned: 0, contracted: 0 }
       },
-      customers: { new: 3, expanded: 0, reactivated: 0, churned: 0, contracted: 0 }
+      customers: { new: 4, expanded: 0, reactivated: 0, churned: 0, contracted: 0 }
     )
   end
 

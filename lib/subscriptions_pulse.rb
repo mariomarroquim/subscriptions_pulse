@@ -19,8 +19,10 @@ module SubscriptionsPulse
   # SubscriptionsPulse.calculate(
   #   stripe: { api_key: "sk_..." },
   #   paypal: { client_id: "...", client_secret: "...", sandbox: false }
-  # ).
+  # ). Only the payment processors in the input are calculated, and at least one is required.
   def self.calculate(processors)
+    raise Error, "No payment processor given" if processors.nil? || processors.empty?
+
     now = Time.now.utc
 
     processors.to_h do |name, options|

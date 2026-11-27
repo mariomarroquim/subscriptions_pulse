@@ -122,8 +122,9 @@ module SubscriptionsPulse
         MONTHS_PER_INTERVAL = {
           "DAY" => Rational(12, 365), "WEEK" => Rational(12, 52), "MONTH" => 1r, "YEAR" => 12r
         }.freeze
-        # Currencies PayPal formats without decimals; all others have two.
-        ZERO_DECIMAL_CURRENCIES = %w[HUF JPY TWD].freeze
+        # Currencies without a smallest unit below the main one, like Stripe's; all others are in hundredths.
+        # PayPal formats HUF and TWD without decimals, but Stripe counts them in hundredths, so they are here too.
+        ZERO_DECIMAL_CURRENCIES = %w[JPY].freeze
         # Statuses that stop a subscription's MRR at its last status change.
         ENDED_STATUSES = %w[CANCELLED SUSPENDED EXPIRED].freeze
 

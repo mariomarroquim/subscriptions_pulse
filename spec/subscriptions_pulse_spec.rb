@@ -41,6 +41,21 @@ RSpec.describe SubscriptionsPulse do
       expect(SubscriptionsPulse::Processors::Stripe::Processor).to have_received(:new).with(api_key: "sk_test_fake")
     end
 
+    it "calculates only the payment processors in the input" do
+      allow(SubscriptionsPulse::Processors::Paypal::Processor).to receive(:new).and_return(processor)
+
+      expect(described_class.calculate(stripe: { api_key: "sk_test_fake" }).keys).to eq([:stripe])
+      expect(SubscriptionsPulse::Processors::Paypal::Processor).not_to have_received(:new)
+
+      expect(described_class.calculate(paypal: { client_id: "id", client_secret: "secret" }).keys).to eq([:paypal])
+      expect(SubscriptionsPulse::Processors::Stripe::Processor).to have_received(:new).once
+    end
+
+    it "requires at least one payment processor" do
+      expect { described_class.calculate({}) }.to raise_error(SubscriptionsPulse::Error, /No payment processor/)
+      expect { described_class.calculate(nil) }.to raise_error(SubscriptionsPulse::Error, /No payment processor/)
+    end
+
     it "rejects unsupported payment processors" do
       expect { described_class.calculate(square: {}) }.to raise_error(SubscriptionsPulse::Error, /square/)
     end
