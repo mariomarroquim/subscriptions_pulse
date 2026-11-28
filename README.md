@@ -39,10 +39,14 @@ SubscriptionsPulse.calculate(
 #    }
 ```
 
-Pass only the payment processors you use (at least one); the result has only those. Revenue is grouped by currency and comes in the currency's smallest unit, like Stripe's amounts: `usd: { new: 1000 }` means $10.00 of new monthly recurring revenue. Only revenue that was billed counts, paid or not: free trials and subscriptions that were never billed don't show up.
+Pass only the payment processors you use (at least one); the result has only those.
+Revenue is grouped by currency and comes in the currency's smallest unit, like Stripe's amounts:
+`usd: { new: 1000 }` means $10.00 of new monthly recurring revenue.
+Only revenue that was billed counts, paid or not: free trials and subscriptions that were never billed don't show up.
 
 - **Stripe:** a restricted API key with read access is enough.
-- **PayPal:** use the client ID and secret of a REST app from the PayPal Developer Dashboard. Set `sandbox: true` for sandbox credentials; it's optional and defaults to `false` (live).
+- **PayPal:** use the client ID and secret of a REST app from the PayPal Developer Dashboard.
+  Set `sandbox: true` for sandbox credentials; it's optional and defaults to `false` (live).
 
 ## Support
 
