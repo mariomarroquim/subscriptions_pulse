@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.1.0] - 2026-11-28
 
 - Add `SubscriptionsPulse.calculate`, which calculates the new, expanded, reactivated, churned, and contracted revenue and customers
   of a Stripe account for the current and previous months.
@@ -11,7 +11,3 @@
 - Count only billed Stripe revenue: draft invoices and pending (not yet invoiced) prorations are no longer counted.
 - Return PayPal HUF and TWD revenue in hundredths, like Stripe's, instead of whole units.
 - Raise `SubscriptionsPulse::Error` when `SubscriptionsPulse.calculate` gets no payment processor, instead of returning `{}`.
-
-## [0.1.0] - 2026-11-25
-
-- Initial release
