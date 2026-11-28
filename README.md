@@ -1,5 +1,7 @@
 # Subscriptions Pulse
 
+[![Gem Version](https://img.shields.io/gem/v/subscriptions_pulse)](https://rubygems.org/gems/subscriptions_pulse)
+
 This Ruby gem calculates monthly statistics for your Stripe and PayPal subscriptions. This is a work in progress.
 
 ## Instructions
