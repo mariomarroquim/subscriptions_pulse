@@ -33,6 +33,6 @@ jobs:
         env:
           # Test-mode key for the live specs, which create and delete their own data in Stripe.
           STRIPE_API_KEY: ${{ secrets.STRIPE_API_KEY }}
-          # Sandbox app credentials for the live specs, which create their own data in the PayPal sandbox.
+          # Sandbox app credentials for the live specs, which only read the PayPal sandbox.
           PAYPAL_CLIENT_ID: ${{ secrets.PAYPAL_CLIENT_ID }}
           PAYPAL_CLIENT_SECRET: ${{ secrets.PAYPAL_CLIENT_SECRET }}

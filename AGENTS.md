@@ -153,8 +153,8 @@ Payment processors only turn their data into MRR segments; everything else is pr
   trials, one metric per customer, normalization, rounding, currencies, inline prices, pagination, and retries.
 - `spec/live/stripe_live_spec.rb`: tagged `:live`; hits Stripe with the test-mode key in `STRIPE_API_KEY` and fails without one.
   Takes about 15 seconds.
-  Calculates the statistics before and after creating a paid subscription and a free trial,
-  and expects the difference to be one new customer ($10.00) in the current month.
+  Creates a paid subscription and a free trial, classifies only their customers' segments (so other data can't interfere),
+  and expects one new customer ($10.00) in the current month.
 - `spec/subscriptions_pulse/processors/paypal_spec.rb`: the PayPal processor with a mocked subscriptions controller and fake credentials;
   covers every metric, trials, setup fees, taxes and shipping, payment statuses, tiered plans,
   unapproved and ended subscriptions, one metric per customer, normalization, currencies, pagination, retries, and environments.
@@ -162,7 +162,8 @@ Payment processors only turn their data into MRR segments; everything else is pr
   Takes a few seconds.
   Expects every metric to be zero, since the sandbox can't bill subscriptions by API.
 - `spec/support/stripe_fixtures.rb`: creates the live Stripe data (a product, and two customers with inline-price subscriptions, one in a free trial),
-  and deletes the customers and the product at the end.
+  and deletes the customers and the product at the end, even when the specs fail.
+  Creations use idempotency keys and tag every object, and each run first deletes tagged leftovers older than an hour (e.g. of killed runs).
 
 Live specs run against the real accounts without stubbing anything; metrics without data are expected to be zero.
 Mocked specs stub only the SDK clients and cover the calculations in depth.
